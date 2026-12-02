@@ -46,6 +46,7 @@ It takes about a minute for a couple hundred repos.
 | `--user someone` | Make a card for another login | The account `gh` is signed in as |
 | `--top 8` | Repos on the Top Repos card | 8 |
 | `--forks` | Include forked repos | Off |
+| `--show-private` | Show private repo and org names on the cards | Off (they show as "Private repo") |
 | `--out folder` | Where files go | `./out` |
 | `--no-png` | Skip the PNGs | Off |
 | `--json` | Also save `stats.json` | Off |
@@ -72,7 +73,7 @@ The numbers will differ from the green squares on your GitHub profile. That grap
 
 Everything runs on your machine through your own `gh` login. Nothing is sent anywhere else.
 
-The output shows repo names, including private ones. Check the Top Repos card before you post it.
+Private repos still count toward every number, but their names show as "Private repo" and your org names stay off the page. Add `--show-private` to put the real names on the cards, and check the Top Repos card before you post it.
 
 ## License
 

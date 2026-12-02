@@ -138,7 +138,7 @@ def fetch_avatar(url: str) -> str:
 # ---------- stats ----------
 
 def build_stats(commits: list[dict], repos: dict[str, dict], langs: dict[str, dict],
-                tz: ZoneInfo, start: dt.date, end: dt.date, top_n: int) -> dict:
+                tz: ZoneInfo, start: dt.date, end: dt.date, top_n: int, show_private: bool = False) -> dict:
     for c in commits:
         c["local"] = dt.datetime.fromisoformat(c["date"].replace("Z", "+00:00")).astimezone(tz)
     commits = [c for c in commits if start <= c["local"].date() <= end]
@@ -188,8 +188,11 @@ def build_stats(commits: list[dict], repos: dict[str, dict], langs: dict[str, di
     top = []
     for r, ts in ranked[:top_n]:
         L = langs.get(r) or {}
-        top.append({"name": r.split("/", 1)[1], "owner": r.split("/", 1)[0], "commits": len(ts),
-                    "lang": max(L, key=L.get) if L else "", "days": len({t.date() for t in ts})})
+        hidden = repos.get(r, {}).get("isPrivate", True) and not show_private
+        top.append({"name": "Private repo" if hidden else r.split("/", 1)[1],
+                    "owner": "" if hidden else r.split("/", 1)[0], "commits": len(ts),
+                    "lang": max(L, key=L.get) if L else "", "days": len({t.date() for t in ts}),
+                    "private": hidden})
 
     busiest = max(by_day.items(), key=lambda kv: kv[1])
     return {
@@ -270,7 +273,13 @@ def collect(args) -> dict:
     with ThreadPoolExecutor(args.workers) as ex:
         langs = dict(ex.map(fetch_languages, touched))
 
-    stats = build_stats(commits, repos, langs, tz, start, end, args.top)
+    stats = build_stats(commits, repos, langs, tz, start, end, args.top, args.show_private)
+    if args.show_private:
+        owner_label = owners
+    else:
+        # Org memberships can be private too, so only name the user unless asked.
+        others = len(owners) - (1 if user in owners else 0)
+        owner_label = [user] + ([f"{others} org{'s' if others != 1 else ''}"] if others else [])
     stats.update({
         "login": profile["login"],
         "name": profile.get("name") or profile["login"],
@@ -278,7 +287,7 @@ def collect(args) -> dict:
         "start": start.isoformat(),
         "end": end.isoformat(),
         "tz": tz.key,
-        "owners": owners,
+        "owners": owner_label,
         "dupes": dupes,
     })
     return stats
@@ -320,7 +329,10 @@ def demo_data() -> dict:
 
 def render(stats: dict, out_dir: Path, png: bool) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    page = TEMPLATE.read_text().replace("__DATA__", json.dumps(stats))
+    # Escape so names or repo titles can never close the <script> block.
+    data = (json.dumps(stats).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+            .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+    page = TEMPLATE.read_text().replace("__DATA__", data)
     html_path = out_dir / "wrapped.html"
     html_path.write_text(page)
     log(f"Wrote {html_path}")
@@ -367,6 +379,8 @@ def main() -> None:
     ap.add_argument("--tz", help="IANA time zone for days and hours, e.g. America/Chicago (default: system zone)")
     ap.add_argument("--owners", help="comma-separated users/orgs to scan (default: you plus every org you belong to)")
     ap.add_argument("--forks", action="store_true", help="include forked repos (skipped by default)")
+    ap.add_argument("--show-private", action="store_true",
+                    help="show private repo and org names on the cards (hidden as 'Private repo' by default)")
     ap.add_argument("--top", type=int, default=8, help="how many repos on the Top Repos card (default 8)")
     ap.add_argument("--out", default="out", help="output folder (default: ./out)")
     ap.add_argument("--no-png", action="store_true", help="skip the PNG exports")
